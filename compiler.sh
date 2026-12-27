@@ -19,5 +19,5 @@ if ! gh run watch "$R" -R "$D" --exit-status --interval 10; then
 fi
 rm -rf .apk; gh run download "$R" -R "$D" -n Magamel-apk -D .apk
 if [ -d "$HOME/storage/downloads" ]; then S="$HOME/storage/downloads/Magamel.apk"; else S="$HOME/Magamel.apk"; fi
-cp .apk/Magamel.apk "$S"; rm -rf .apk
+rm -f "$S"; cp .apk/Magamel.apk "$S"; rm -rf .apk
 echo; echo "APK prêt : $S"

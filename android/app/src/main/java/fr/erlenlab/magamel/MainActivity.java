@@ -174,7 +174,9 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("(()=>{const d=document.querySelector('dialog[open]');if(d){d.close();return 1}"
                 + "const f=document.getElementById('fl');if(f&&!f.hidden){const b=f.querySelector('header button:last-child');if(b){b.click();return 1}}"
                 + "const l=document.getElementById('v-lv');if(l&&!l.hidden){document.getElementById('t-lv').click();return 1}"
-                + "const n=document.getElementById('nav'),h=document.getElementById('v-home');if(n&&!n.hidden&&h.hidden){document.getElementById('t-home').click();return 1}"
+                + "const b=document.getElementById('bar');if(b&&!b.hidden){document.getElementById('back').click();return 1}"
+                + "const n=document.getElementById('nav'),h=document.getElementById('t-home');if(n&&!n.hidden&&h.getAttribute('aria-current')!=='page'){h.click();return 1}"
+                + "const e=document.getElementById('t-compte');if(e&&!e.hidden){document.getElementById('lg').click();return 1}"
                 + "return 0})()", r -> {
             if (!"1".equals(r)) moveTaskToBack(true);
         });
