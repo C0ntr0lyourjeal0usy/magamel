@@ -1,0 +1,45 @@
+name: APK Magamel
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Outils Android
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-35" "build-tools;34.0.0" > /dev/null
+      - name: Copie de l'application web dans l'APK
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp docs/index.html docs/manifest.webmanifest docs/icone-*.png android/app/src/main/assets/
+      - name: Compilation
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::Clé de signature absente : relance installer.sh dans Termux"; exit 1; fi
+          export KEYSTORE_FILE="$RUNNER_TEMP/cle.p12"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_FILE"
+          cd android
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../Magamel.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Magamel-apk
+          path: Magamel.apk
+          if-no-files-found: error
