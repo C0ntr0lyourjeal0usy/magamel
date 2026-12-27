@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -43,3 +43,9 @@ jobs:
           name: Magamel-apk
           path: Magamel.apk
           if-no-files-found: error
+      - name: Lien de téléchargement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view apk > /dev/null 2>&1 || gh release create apk --title "Magamel pour Android" --notes "Maquette. Touche Magamel.apk pour l'installer."
+          gh release upload apk Magamel.apk --clobber
