@@ -27,6 +27,7 @@ jobs:
         run: |
           mkdir -p android/app/src/main/assets
           cp docs/index.html docs/manifest.webmanifest docs/icone-*.png android/app/src/main/assets/
+          mkdir -p docs/film
           cp -r docs/imm docs/film android/app/src/main/assets/
       - name: Compilation
         env:
