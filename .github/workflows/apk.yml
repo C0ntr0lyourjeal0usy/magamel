@@ -49,5 +49,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view apk > /dev/null 2>&1 || gh release create apk --title "Magamel pour Android" --notes "Maquette. Touche Magamel.apk pour l'installer."
-          gh release upload apk Magamel.apk --clobber
+          V="1.${GITHUB_RUN_NUMBER}"; J=$(TZ=Europe/Paris date '+%d/%m/%Y à %H h %M')
+          # la page est recréée à chaque version : sa date et son titre sont ceux du dernier APK
+          gh release delete apk --yes --cleanup-tag > /dev/null 2>&1 || true
+          sleep 3
+          gh release create apk Magamel.apk --target "$GITHUB_SHA" --latest --title "Magamel $V, $J" --notes "Maquette. Touche Magamel.apk pour l'installer."
