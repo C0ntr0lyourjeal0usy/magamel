@@ -1,15 +1,26 @@
 package fr.erlenlab.magamel;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.GeolocationPermissions;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -28,10 +39,16 @@ public class MainActivity extends Activity {
     private static final String HOTE = "appassets.androidplatform.net";
     private static final String ACCUEIL = "https://" + HOTE + "/assets/index.html";
     private static final int PHOTO = 1;
+    private static final int POSITION = 2;
+    private static final int AVIS = 3;
+    private static final String CANAL = "livraison";
 
+    private final Handler minuteur = new Handler(Looper.getMainLooper());
     private WebView web;
     private ValueCallback<Uri[]> attente;
     private Uri photo;
+    private GeolocationPermissions.Callback retourPosition;
+    private String originePosition;
 
     @Override
     protected void onCreate(Bundle etat) {
@@ -57,6 +74,7 @@ public class MainActivity extends Activity {
         WebSettings r = web.getSettings();
         r.setJavaScriptEnabled(true);
         r.setDomStorageEnabled(true);
+        r.setGeolocationEnabled(true);
         r.setMediaPlaybackRequiresUserGesture(false);
         r.setAllowFileAccess(false);
         r.setAllowContentAccess(true);
@@ -64,7 +82,62 @@ public class MainActivity extends Activity {
         r.setUserAgentString(r.getUserAgentString() + " MagamelApp");
         web.setWebViewClient(new Fichiers());
         web.setWebChromeClient(new Choix());
+        web.addJavascriptInterface(new Pont(), "MagamelAndroid");
         web.loadUrl(ACCUEIL);
+    }
+
+    /** Ce que la page embarquée peut demander au téléphone : écran allumé et avis de livraison. */
+    private class Pont {
+        @JavascriptInterface
+        public void ecran(boolean allume) {
+            runOnUiThread(() -> {
+                if (allume) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
+        @JavascriptInterface
+        public void autorise() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && !avisPermis()) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, AVIS);
+                }
+            });
+        }
+
+        /** Avis à l'arrivée prévue du livreur, si l'appli est passée en arrière-plan entre-temps. */
+        @JavascriptInterface
+        public void programme(int millis, String titre, String texte) {
+            minuteur.removeCallbacksAndMessages(null);
+            minuteur.postDelayed(() -> avis(titre, texte), Math.max(0, millis));
+        }
+
+        @JavascriptInterface
+        public void annule() {
+            minuteur.removeCallbacksAndMessages(null);
+        }
+    }
+
+    private boolean avisPermis() {
+        return Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void avis(String titre, String texte) {
+        if (!avisPermis()) return;
+        NotificationManager n = getSystemService(NotificationManager.class);
+        Notification.Builder c;
+        if (Build.VERSION.SDK_INT >= 26) {
+            n.createNotificationChannel(new NotificationChannel(CANAL, "Livraisons", NotificationManager.IMPORTANCE_HIGH));
+            c = new Notification.Builder(this, CANAL);
+        } else {
+            c = new Notification.Builder(this);
+        }
+        Intent ouvre = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        n.notify(1, c.setSmallIcon(android.R.drawable.ic_dialog_map).setContentTitle(titre).setContentText(texte)
+                .setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(this, 0, ouvre, PendingIntent.FLAG_IMMUTABLE))
+                .build());
     }
 
     private class Fichiers extends WebViewClient {
@@ -78,6 +151,8 @@ public class MainActivity extends Activity {
                 try {
                     String type = nom.endsWith(".html") ? "text/html"
                             : nom.endsWith(".png") ? "image/png"
+                            : nom.endsWith(".jpg") ? "image/jpeg"
+                            : nom.endsWith(".mp4") ? "video/mp4"
                             : nom.endsWith(".webmanifest") ? "application/manifest+json"
                             : "application/octet-stream";
                     return new WebResourceResponse(type, type.startsWith("text/") ? "utf-8" : null, getAssets().open(nom));
@@ -107,6 +182,23 @@ public class MainActivity extends Activity {
     }
 
     private class Choix extends WebChromeClient {
+        /** Position : seule la page embarquée peut la demander, et Android pose la question à l'utilisateur. */
+        @Override
+        public void onGeolocationPermissionsShowPrompt(String origine, GeolocationPermissions.Callback retour) {
+            if (!HOTE.equals(Uri.parse(origine).getHost())) {
+                retour.invoke(origine, false, false);
+                return;
+            }
+            if (positionPermise()) {
+                retour.invoke(origine, true, false);
+                return;
+            }
+            retourPosition = retour;
+            originePosition = origine;
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, POSITION);
+        }
+
         @Override
         public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> retour, FileChooserParams p) {
             if (attente != null) attente.onReceiveValue(null);
@@ -139,6 +231,20 @@ public class MainActivity extends Activity {
             }
             return true;
         }
+    }
+
+    private boolean positionPermise() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int demande, String[] noms, int[] reponses) {
+        super.onRequestPermissionsResult(demande, noms, reponses);
+        if (demande != POSITION || retourPosition == null) return;
+        retourPosition.invoke(originePosition, positionPermise(), false);
+        retourPosition = null;
+        originePosition = null;
     }
 
     private void effacePhoto() {

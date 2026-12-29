@@ -20,4 +20,9 @@ fi
 rm -rf .apk; gh run download "$R" -R "$D" -n Magamel-apk -D .apk
 if [ -d "$HOME/storage/downloads" ]; then S="$HOME/storage/downloads/Magamel.apk"; else S="$HOME/Magamel.apk"; fi
 rm -f "$S"; cp .apk/Magamel.apk "$S"; rm -rf .apk
-echo; echo "APK prêt : $S"
+# prévient Android que le fichier existe, sinon il n'apparaît pas toujours dans « Mes fichiers »
+command -v termux-media-scan >/dev/null && termux-media-scan "$S" >/dev/null 2>&1 || am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///storage/emulated/0/Download/Magamel.apk" >/dev/null 2>&1 || true
+echo; echo "APK prêt : Mes fichiers > Stockage interne > Download > Magamel.apk"
+echo "L'installer : termux-open $S"
+echo "Le partager : termux-open --send $S"
+echo "Le télécharger : https://github.com/$D/releases/download/apk/Magamel.apk"
