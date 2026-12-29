@@ -6,6 +6,8 @@ D=$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')
 dernier() { gh run list -R "$D" --workflow apk.yml -L 1 --json databaseId -q '.[0].databaseId // 0' 2>/dev/null || echo 0; }
 if [ "${1:-}" != "--suivre" ]; then
   AVANT=$(dernier)
+  # tes réglages de mise en service ne sont jamais écrasés
+  [ -f docs/config.js ] || cp docs/config.exemple.js docs/config.js
   git add -A
   if git diff --cached --quiet; then gh workflow run apk.yml -R "$D" --ref main
   else git commit -q -m "${1:-Mise à jour}"; git push -q origin main; fi

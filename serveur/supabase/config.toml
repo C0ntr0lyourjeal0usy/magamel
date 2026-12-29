@@ -1,0 +1,7 @@
+# Réglages lus par la commande « supabase functions deploy »
+[functions.paiement]
+verify_jwt = false
+[functions.stripe-webhook]
+verify_jwt = false
+[functions.assistant]
+verify_jwt = false
