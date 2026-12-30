@@ -243,7 +243,7 @@ grant select, insert, update on all tables in schema public to authenticated;
 revoke all on evenements_stripe, lots from anon, authenticated;
 grant usage on sequence numero_commande to authenticated;
 grant all on all tables in schema public to service_role; grant all on all sequences in schema public to service_role;
-revoke execute on all functions in schema public from public, anon;
+revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function maintenant(), moi(), mon_role(), equipe(), est_admin(), livreur_actif(), serveur() to anon, authenticated;
 grant execute on function slug(text), ecart(text), tarif(int,text), commander(jsonb,text), devenir_livreur(text), prendre_tournee(text), rendre_tournee(text), partir(text), remettre(text,text), offrir_admin(text) to authenticated;
 grant execute on all functions in schema public to service_role;
