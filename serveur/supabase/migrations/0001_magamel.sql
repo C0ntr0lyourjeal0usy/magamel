@@ -180,7 +180,7 @@ begin
     perform note('cmd-'||o.id, 'commande', 'Commande n° '||o.numero||case when non is null then ' acceptée' else ' refusée' end, coalesce(non, 'Rien ne s''y oppose.'));
   end loop;
   if r.p_livraisons then
-    for t in select * from tournees where etat in ('attente','publiee') and nb > 0 and prevu between n - 3600000 and n + 6000000 loop
+    for t in select * from tournees where etat in ('attente','publiee') and nb > 0 and prevu between n - 3600000 and n + greatest(6000000, (r.delai - 3) * 3600000::bigint) loop
       if t.livreur is null then update tournees set livreur = 'publie', etat = 'publiee', publie = n, gain = greatest(gain, round((350 + 225 + 40*t.nb) * case when extract(hour from to_timestamp(t.prevu/1000) at time zone 'Europe/Paris') >= 22 or extract(hour from to_timestamp(t.prevu/1000) at time zone 'Europe/Paris') < 6 then 1.25 else 1 end)::int) where id = t.id;
         perform note('pub-'||t.id, 'livraison', 'Tournée '||t.lieu||' proposée aux livreurs', t.nb||' repas');
       elsif t.livreur = 'publie' and t.prevu - n < 2700000 then perform note('conf-'||t.id, 'livraison', 'Aucun livreur pour '||t.lieu, 'Personne n''a pris la tournée à 45 minutes du départ.', 'question', true, jsonb_build_array(jsonb_build_array('tour',t.id,'Voir la tournée'))); end if;
@@ -200,6 +200,15 @@ begin
     select pl.*, (select count(*) from commandes c where c.plat = pl.id and c.etat between 1 and 5) nb into p from plats pl where ouvert and suivi and stock >= 22 order by nb, pl.stock desc limit 1;
     if p.id is not null and p.nb <= 2 and note('promo-'||p.id||'-'||current_date, 'promotion', 'Taille au-dessus offerte sur '||p.nom, p.stock||' portions en stock.', p_annule => jsonb_build_array('promo',p.id)) then update plats set promo = n + 43200000 where id = p.id; end if;
   end if;
+  -- surveillance : cuisine en retard, livreur pas parti, livraison pas faite ; l'alerte s'efface seule quand c'est réglé
+  for t in select x.*, to_char(to_timestamp(x.prevu/1000) at time zone 'Europe/Paris', 'HH24 h MI') h from tournees x where x.nb > 0 and x.etat in ('attente','publiee','prise','route') and x.prevu between n - 21600000 and n + 3000000 loop
+    if t.etat <> 'route' and t.prets < t.nb then perform note('cui-'||t.id, 'livraison', case when t.nb - t.prets = 1 then 'Un repas n''est pas prêt pour ' else (t.nb - t.prets)||' repas ne sont pas prêts pour ' end||t.lieu, 'La livraison est prévue à '||t.h||'.', 'question', true, jsonb_build_array(jsonb_build_array('tour',t.id,'Voir la tournée')));
+    elsif t.etat = 'prise' and t.prevu - n < 900000 then perform note('dep-'||t.id, 'livraison', coalesce(nullif(t.livreur_nom,''),'Le livreur')||' n''est pas encore parti pour '||t.lieu, 'Les repas sont prêts et la livraison est prévue à '||t.h||'.', 'question', true, jsonb_build_array(jsonb_build_array('tour',t.id,'Voir la tournée')));
+    elsif t.etat = 'route' and n > t.prevu + 900000 then perform note('liv-'||t.id, 'livraison', 'Livraison pas encore faite à '||t.lieu, coalesce(nullif(t.livreur_nom,''),'Le livreur')||' devait arriver à '||t.h||'.', 'question', true, jsonb_build_array(jsonb_build_array('tour',t.id,'Voir la tournée'))); end if;
+    if t.etat = 'route' and t.essais >= 5 then perform note('cod-'||t.id, 'livraison', 'Code de remise refusé cinq fois à '||t.lieu, 'Appelle le client pour vérifier le code.', 'question', true, jsonb_build_array(jsonb_build_array('tour',t.id,'Voir la tournée'))); end if;
+  end loop;
+  update actions a set etat = 'resolu' from tournees tt where a.etat = 'question' and a.type = 'livraison' and tt.id = substr(a.id, 5) and (a.id like 'cui-%' and tt.prets >= tt.nb or a.id like 'dep-%' and tt.etat in ('route','livree') or (a.id like 'liv-%' or a.id like 'cod-%') and tt.etat = 'livree' or tt.nb = 0);
+  update actions a set etat = 'resolu' from tournees tt where a.etat = 'question' and a.id = 'conf-'||tt.id and tt.etat in ('prise','route','livree');
   update actions a set etat = 'resolu' where a.etat = 'question' and (a.type = 'commande' and exists (select 1 from commandes c where 'cmd-'||c.id = a.id and c.etat <> 0) or a.type = 'livreur' and exists (select 1 from livreurs l where 'dos-'||l.id = a.id and l.etat <> 'dossier') or a.type = 'message' and exists (select 1 from messages m where 'msg-'||m.id = a.id and m.etat = 'clos'));
 end $$;
 -- un repas offert par mois et par client au plus : renvoie faux si le droit est déjà utilisé
